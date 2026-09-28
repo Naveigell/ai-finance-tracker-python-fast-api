@@ -1,0 +1,40 @@
+# Test your FastAPI endpoints
+
+POST http://127.0.0.1:8000/api/v1/predict
+Accept: application/json
+
+{
+    "text": "beli ayam goreng 50k hari ini"
+}
+
+###
+
+POST http://127.0.0.1:8000/api/v1/predict
+Accept: application/json
+
+{
+    "text": "I received a salary of 1000000"
+}
+
+###
+
+POST http://127.0.0.1:8000/api/v1/predict
+Accept: application/json
+
+{
+    "text": "beli paracetamol di apotik 15k"
+}
+
+###
+
+GET http://127.0.0.1:8000/health
+
+###
+
+GET http://127.0.0.1:8000
+
+###
+
+GET http://127.0.0.1:8000/api/v1/classes
+
+###
