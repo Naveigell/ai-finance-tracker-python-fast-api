@@ -1,9 +1,11 @@
 import os
 import pickle
+from io import BytesIO
 
-from typing import List
+from typing import List, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from starlette.responses import FileResponse, StreamingResponse
 
 from core.parsers.date import DateParser
 from core.parsers.text import TextParser
@@ -11,8 +13,8 @@ from core.parsers.token import TokenParser
 
 router = APIRouter()
 
-MODEL_PATH = os.path.join("models", "svm", "LinearSVC_model.pkl")
-
+MODEL_PATH_PKL = os.path.join("models", "svm", "LinearSVC_model.pkl")
+MODEL_PATH_JSON = os.path.join("models", "svm", "LinearSVC_model.json")
 
 class PredictRequest(BaseModel):
     text: str
@@ -33,10 +35,10 @@ class ClassesResponse(BaseModel):
 
 def load_model():
     """Load the trained SVM model from disk."""
-    if not os.path.exists(MODEL_PATH):
-        raise FileNotFoundError(f"Model file not found at {MODEL_PATH}")
+    if not os.path.exists(MODEL_PATH_PKL):
+        raise FileNotFoundError(f"Model file not found at {MODEL_PATH_PKL}")
 
-    with open(MODEL_PATH, "rb") as f:
+    with open(MODEL_PATH_PKL, "rb") as f:
         model = pickle.load(f)
 
     return model
@@ -135,3 +137,44 @@ async def predict(request: PredictRequest):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
+
+
+@router.get("/model/download")
+async def model_download(type: Literal["pkl", "json"] = "pkl"):
+    """
+    Download the trained model file.
+
+    Args:
+        type: The format format to return ("pkl" for direct file download, "json" for a base64 encoded model wrapper)
+    """
+    if not os.path.exists(MODEL_PATH_PKL):
+        raise HTTPException(status_code=404, detail="Model file not found on server.")
+
+    try:
+        if type == "pkl":
+            return FileResponse(
+                path=MODEL_PATH_PKL,
+                filename="LinearSVC_model.pkl",
+                media_type="application/octet-stream"
+            )
+
+
+        elif type == "json":
+            if not os.path.exists(MODEL_PATH_JSON):
+                raise HTTPException(status_code=404, detail="JSON model file not found.")
+
+            with open(MODEL_PATH_JSON, "r", encoding="utf-8") as f:
+                json_content = f.read()
+
+            buffer = BytesIO(json_content.encode("utf-8"))
+
+            return StreamingResponse(
+                buffer,
+                media_type="application/json",
+                headers={
+                    "Content-Disposition": "attachment; filename=LinearSVC_model.json"
+                }
+            )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process download: {str(e)}")
