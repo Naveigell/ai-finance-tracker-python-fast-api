@@ -22,7 +22,7 @@ POST http://127.0.0.1:8000/api/v1/predict
 Accept: application/json
 
 {
-    "text": "beli paracetamol di apotik 15k"
+    "text": "beli paracetamol di apotik 15 ribu"
 }
 
 ###

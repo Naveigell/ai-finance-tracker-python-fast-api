@@ -1,11 +1,13 @@
 import os
 import pickle
-import re
-from typing import List, Optional
+
+from typing import List
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from core.parsers.token import TokenParser, MONEY_PATTERN, DATE_PATTERN, RELATIVE_DATE_PATTERN
+from core.parsers.date import DateParser
+from core.parsers.text import TextParser
+from core.parsers.token import TokenParser
 
 router = APIRouter()
 
@@ -19,8 +21,8 @@ class PredictRequest(BaseModel):
 class PredictResponse(BaseModel):
     prediction: str
     confidence_scores: dict
-    extracted_money: List[str]
-    extracted_dates: List[str]
+    extracted_money: List[object]
+    extracted_dates: List[object]
     processed_text: str
 
 
@@ -43,19 +45,8 @@ def load_model():
 # Initialize model and token parser
 model = load_model()
 token_parser = TokenParser(masking=['<DATE>', '<AMOUNT>'])
-
-
-def extract_money(text: str) -> List[str]:
-    """Extract money amounts from text using the MONEY_PATTERN."""
-    matches = MONEY_PATTERN.findall(text)
-    return matches
-
-
-def extract_dates(text: str) -> List[str]:
-    """Extract dates from text using DATE_PATTERN and RELATIVE_DATE_PATTERN."""
-    date_matches = DATE_PATTERN.findall(text)
-    relative_matches = RELATIVE_DATE_PATTERN.findall(text)
-    return date_matches + relative_matches
+text_parser = TextParser()
+date_parser = DateParser()
 
 
 def get_confidence_scores(model, text: str) -> dict:
@@ -119,11 +110,12 @@ async def predict(request: PredictRequest):
         PredictResponse with prediction, confidence scores, extracted money, dates, and processed text
     """
     try:
+
         # Extract money amounts from original text
-        extracted_money = extract_money(request.text)
+        extracted_money = text_parser.extract_money(request.text)
 
         # Extract dates from original text
-        extracted_dates = extract_dates(request.text)
+        extracted_dates = date_parser.extract_dates(request.text)
 
         # Preprocess the text using TokenParser
         processed_text = token_parser.parse(request.text)
