@@ -1,8 +1,10 @@
 import os
 import pickle
+import uuid
+from datetime import datetime
 from io import BytesIO
 
-from typing import List, Literal
+from typing import List, Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from starlette.responses import FileResponse, StreamingResponse
@@ -10,6 +12,7 @@ from starlette.responses import FileResponse, StreamingResponse
 from core.parsers.date import DateParser
 from core.parsers.text import TextParser
 from core.parsers.token import TokenParser
+from core.database import insert_mobile_data, get_all_mobile_data, get_mobile_data_by_uuid
 
 router = APIRouter()
 
@@ -31,6 +34,31 @@ class PredictResponse(BaseModel):
 class ClassesResponse(BaseModel):
     pengeluaran: List[str]
     pemasukan: List[str]
+
+
+class MobileDataRequest(BaseModel):
+    text: str
+    prediction: str
+    created_at: Optional[str] = None
+    input_uuid: Optional[str] = None
+
+
+class MobileDataBulkRequest(BaseModel):
+    data: List[MobileDataRequest]
+
+
+class MobileDataResponse(BaseModel):
+    id: int
+    uuid: str
+    text: str
+    prediction: str
+    created_at: str
+
+
+class MobileDataBulkResponse(BaseModel):
+    uuids: List[str]
+    count: int
+    message: str
 
 
 def load_model():
@@ -178,3 +206,129 @@ async def model_download(type: Literal["pkl", "json"] = "pkl"):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to process download: {str(e)}")
+
+
+@router.post("/mobile-data", response_model=dict)
+async def save_mobile_data(request: MobileDataRequest):
+    """
+    Save mobile input data to SQLite database for later retraining.
+
+    Args:
+        request: MobileDataRequest with text and prediction
+
+    Returns:
+        Dictionary with the uuid of the saved record
+    """
+    try:
+        created_at = request.created_at if request.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        input_uuid = request.input_uuid if request.input_uuid else str(uuid.uuid4())
+
+        unique_uuid = insert_mobile_data(
+            text=request.text,
+            prediction=request.prediction,
+            input_uuid=input_uuid,
+            created_at=created_at
+        )
+        
+        return {"uuid": unique_uuid, "message": "Data saved successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save mobile data: {str(e)}")
+
+
+@router.post("/mobile-data/bulk", response_model=MobileDataBulkResponse)
+async def save_mobile_data_bulk(request: MobileDataBulkRequest):
+    """
+    Save multiple mobile input data records to SQLite database for later retraining.
+
+    Args:
+        request: MobileDataBulkRequest with list of MobileDataRequest objects
+
+    Returns:
+        MobileDataBulkResponse with list of uuids and count of inserted records
+    """
+    data_list = [{
+        "text": item.text,
+        "prediction": item.prediction,
+        "uuid": item.input_uuid if item.input_uuid else str(uuid.uuid4()),
+        "created_at": item.created_at if item.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    } for item in request.data]
+
+    uuids: List[str] = []
+
+    for data in data_list:
+        try:
+            input_uuid = insert_mobile_data(
+                text=data["text"],
+                prediction=data["prediction"],
+                input_uuid=data["uuid"],
+                created_at=data["created_at"]
+            )
+
+            uuids.append(input_uuid)
+        except Exception as e:
+            pass
+
+    return MobileDataBulkResponse(
+        uuids=uuids,
+        count=len(uuids),
+        message=f"Successfully saved {len(uuids)} records"
+    )
+
+
+@router.get("/mobile-data", response_model=List[MobileDataResponse])
+async def get_mobile_data():
+    """
+    Retrieve all mobile data from the database for retraining.
+
+    Returns:
+        List of MobileDataResponse with all stored mobile data records
+    """
+    try:
+        data = get_all_mobile_data()
+        return data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve mobile data: {str(e)}")
+
+
+@router.get("/mobile-data/{uuid}", response_model=MobileDataResponse)
+async def get_mobile_data_by_uuid_endpoint(uuid: str):
+    """
+    Retrieve a specific mobile data record by UUID.
+
+    Args:
+        uuid: The unique identifier of the record
+
+    Returns:
+        MobileDataResponse with the requested record
+    """
+    try:
+        data = get_mobile_data_by_uuid(uuid)
+        if not data:
+            raise HTTPException(status_code=404, detail="Mobile data not found")
+        return data
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve mobile data: {str(e)}")
+
+
+# @router.delete("/mobile-data/{uuid}")
+# async def delete_mobile_data_endpoint(uuid: str):
+#     """
+#     Delete a mobile data record by UUID.
+#
+#     Args:
+#         uuid: The unique identifier of the record to delete
+#
+#     Returns:
+#         Dictionary with deletion status
+#     """
+#     try:
+#         deleted = delete_mobile_data(uuid)
+#         if not deleted:
+#             raise HTTPException(status_code=404, detail="Mobile data not found")
+#         return {"message": "Data deleted successfully"}
+#     except HTTPException:
+#         raise
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=f"Failed to delete mobile data: {str(e)}")
